@@ -1,109 +1,101 @@
-# tixif
+# ropar
 
-Use tixif when you want xpath fix on XML documents to fail loudly in CI instead of quietly in production.
+I wrote ropar after the third time literal string in TOML files broke a release; it is one Python file.
 
-Xpath fix checks for XML documents (typescript, single file, no dependencies)
+ropar - literal string for TOML files, in Python
 
+## More docs
 
-## Documentation
+- [Usage](./USAGE.md)
+- [Design](./DESIGN.md)
 
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about xpath fix
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/tahuq/tixif/releases) and [wiki](https://github.com/tahuq/tixif/wiki)
-
-## Quick start
+## Getting it
 
 ```sh
-npx tixif sample.xml
+pip install git+https://github.com/gomyx/ropar
+```
+
+Single file, standard library only. Works on Python 3.10 or newer.
+
+## Running it
+
+```sh
+python -m ropar sample.toml
 ```
 
 From code:
 
-```ts
-import { run } from "./index";
+```python
+from main import run
 
-process.exitCode = run(["--apply", "sample.xml"]);
+code = run(["--write", "sample.toml"])
+raise SystemExit(code)
 ```
 
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
+Exit codes: 0 clean, 1 findings, 4 unreadable input.
 
-## The problem
-
-Whitespace between elements may or may not be significant. That alone justifies a check. Add the fact that namespace prefixes are arbitrary; only the URI identifies the namespace.
-
-## Setup
-
-```sh
-npm install github:tahuq/tixif
-```
-
-Zero dependencies; requires Node 20 or newer.
-
-## Checks
-
-- External entities can read local files if the parser resolves them (XXE).
-- An XML declaration's encoding must match the actual bytes.
-- Attribute order is not significant, so canonical form needs sorting.
-- CDATA sections and escaped text are equivalent after parsing.
-
-## Command-line options
+## Flags
 
 | Option | Effect |
 |---|---|
-| `--first N` | check only the first N elements |
-| `--from-stdin` | take input on standard input |
-| `--no-output` | only the exit status matters |
+| `--fail-fast` | stop at the first finding |
+| `--limit N` | inspect at most N tables |
+| `--silent` | suppress output; rely on the exit code |
 
-## Not supported
+## Motivation
 
-No automatic repair of broken elements; they are listed instead.
+Background. A table cannot be defined twice, even with the same keys. On top of that, integers are 64-bit, so larger values must be strings.
 
-## Common questions
+## What it catches
 
-**Why not a full framework?**
-This is meant to be dropped into a script without adding a dependency tree.
+- Arrays of tables ([[x]]) and plain arrays look similar but behave differently.
+- Inline tables cannot span multiple lines in TOML 1.0.
+- Dotted keys and table headers can define the same table in conflicting ways.
+- Local date-times carry no offset and are easy to misread as UTC.
 
-**Same input, same output?**
-Yes, byte for byte.
+## Questions
 
-**Large inputs?**
-It reads elements incrementally, so memory use stays low.
+**Will it modify my TOML files?**
+No. `--write` creates a separate file and leaves the original alone.
 
-**Does it touch the original XML documents?**
-Never. Fixes, if requested, go to a new file.
+**Why one file?**
+So it can be vendored into a repo and reviewed in a few minutes.
+
+**Is the ordering deterministic?**
+Findings are ordered by position, then by rule name.
+
+**How big can inputs be?**
+Inputs are processed table by table, so size is bounded by disk, not memory.
 
 
-## Reporting issues
+## Helping out
 
-Please paste the exact input; most bugs are edge cases.
+Bug reports with a tiny reproducing table get fixed first.
 
-## Reference
+## Notes on TOML files
 
-Whitespace between elements may or may not be significant. Namespace prefixes are arbitrary; only the URI identifies the namespace. External entities can read local files if the parser resolves them (XXE). An XML declaration's encoding must match the actual bytes. Attribute order is not significant, so canonical form needs sorting. CDATA sections and escaped text are equivalent after parsing.
+A table cannot be defined twice, even with the same keys. Integers are 64-bit, so larger values must be strings. Arrays of tables ([[x]]) and plain arrays look similar but behave differently. Inline tables cannot span multiple lines in TOML 1.0. Dotted keys and table headers can define the same table in conflicting ways. Local date-times carry no offset and are easy to misread as UTC.
 
-## Example run
+## Sample output
 
 ```
-[OK] tixif element=1 whitespace between elements may or may not be significant
-[WARN] tixif element=2 namespace prefixes are arbitrary; only the URI identifies th
-[FIXABLE] tixif element=3 external entities can read local files if the parser resolve
-[WARN] tixif element=4 an XML declaration's encoding must match the actual bytes
-[WARN] tixif element=5 attribute order is not significant, so canonical form needs 
-[WARN] tixif element=6 CDATA sections and escaped text are equivalent after parsing
-[FIXABLE] tixif element=7 whitespace between elements may or may not be significant
+ropar [repair] table #1: a table cannot be defined twice, even with the same keys
+ropar [pass] table #2: integers are 64-bit, so larger values must be strings
+ropar [note] table #3: arrays of tables ([[x]]) and plain arrays look similar but b
+ropar [pass] table #4: inline tables cannot span multiple lines in TOML 1.0
+ropar [repair] table #5: dotted keys and table headers can define the same table in c
+ropar [pass] table #6: local date-times carry no offset and are easy to misread as 
+ropar [note] table #7: a table cannot be defined twice, even with the same keys
 ```
 
-## How it is tested
+## Tests
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
+Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
 
-## Principles
+## Choices made
 
-Fails closed; options open it up. Stable ordering of results. Results on stdout, errors on stderr.
+Output is ordered and reproducible. Findings go to stdout, diagnostics to stderr. Flags only, no config file.
 
-## Releases
+## History
 
-- 0.1.0 published as a GitHub release.
+- v0.1.0: initial tagged release.
